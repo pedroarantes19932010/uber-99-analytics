@@ -6,6 +6,7 @@
 <style>
 :root{color-scheme:dark;--bg:#10151b;--card:#192129;--edge:#30404d;--ink:#f2f6f7;--muted:#b1c0ca;--green:#79e1b6;--gold:#ffc878}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}main{max-width:1260px;margin:auto;padding:36px 24px}h1{font-size:clamp(2rem,5vw,3.5rem);letter-spacing:-.05em;margin:0}h2{font-size:1.15rem;margin:0 0 14px}p{margin:8px 0;color:var(--muted)}header{margin-bottom:24px}.tag{color:var(--green);font-weight:700}.panel,.metric{background:var(--card);border:1px solid var(--edge);border-radius:12px;padding:18px}.toolbar,.filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end}.toolbar{margin:16px 0 8px}button,select,input{font:inherit;color:inherit;background:#101820;border:1px solid #536776;border-radius:6px;padding:8px 10px}button{cursor:pointer}button:hover{border-color:var(--green)}label{display:grid;gap:4px;color:var(--muted)}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:16px 0}.metric span{display:block;color:var(--muted)}.metric strong{display:block;font-size:1.55rem;margin-top:4px}.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:12px}.chart-row{display:grid;grid-template-columns:90px 1fr 100px;align-items:center;gap:10px;margin:10px 0}.track{height:11px;background:#101820;border-radius:4px;overflow:hidden}.bar{display:block;height:100%;background:var(--green)}.negative{background:var(--gold)}.value{text-align:right;font-variant-numeric:tabular-nums}.scenario{display:flex;flex-wrap:wrap;align-items:end;gap:16px}.scenario input{width:155px}.scenario-output{font-size:1.18rem;color:var(--ink)}.wide{margin-top:16px}.overflow{overflow:auto;max-height:390px}table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{padding:8px 12px;text-align:right;border-bottom:1px solid var(--edge)}th{position:sticky;top:0;background:var(--card)}th:first-child,td:first-child{text-align:left}summary{cursor:pointer;font-weight:700}#status{min-height:1.5em}.error{color:var(--gold)}code{overflow-wrap:anywhere}:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+.heatmap th,.heatmap td{text-align:center}.heatmap th:first-child{text-align:left}.heatmap td{min-width:105px;background:var(--heat,#192129)}.heatmap small{display:block;color:var(--ink)}.scenario input{max-width:100%}.scenario-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin-top:14px}.scenario-stats:empty{display:none}
 </style>
 <main>
 <header>
@@ -42,6 +43,25 @@
 <label>Meta de resultado por hora (R$)<input type="number" id="target" min="0" step="0.01" value="40"></label>
 <p class="scenario-output" id="targetResult" aria-live="polite"></p>
 </div>
+</section>
+<section class="panel wide">
+<h2>Mapa de calor por dia e turno</h2>
+<p>Resultado por hora e tamanho da amostra. Verde indica resultado positivo e âmbar indica prejuízo. Tons mais fortes indicam valores mais distantes de zero.</p>
+<div class="overflow"><table class="heatmap">
+<thead><tr><th scope="col">Dia</th><th scope="col">Tarde</th><th scope="col">Noite</th><th scope="col">Madrugada</th></tr></thead>
+<tbody id="heatmap"></tbody>
+</table></div>
+</section>
+<section class="panel wide">
+<h2>Simulador de custos da moto</h2>
+<p>Projeta o recorte filtrado usando o combustível e a manutenção estimados abaixo no lugar dos custos registrados. A projeção considera apenas essas duas categorias.</p>
+<div class="scenario">
+<label>Gasolina (R$/L)<input type="number" id="fuelPrice" min="0" step="0.01" value="6.50"></label>
+<label>Consumo (km/L)<input type="number" id="efficiency" min="0.01" step="0.01" value="43"></label>
+<label>Reserva de manutenção (R$/km)<input type="number" id="maintenance" min="0" step="0.01" value="0.12"></label>
+</div>
+<p id="scenarioStatus" role="status"></p>
+<div class="scenario-stats" id="scenarioStats"></div>
 </section>
 <section class="panel wide">
 <h2>Comparação por aplicativo</h2>
@@ -196,6 +216,64 @@ function renderTarget(total = summarize(filtered())) {
   }
 }
 
+const weekdays = ['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo'];
+function renderHeatmap(rows) {
+  const cells = weekdays.map(() => shifts.map(() => ({hours:0, profit:0, count:0})));
+  for (const row of rows) {
+    const day = new Date(row.data + 'T00:00:00Z').getUTCDay();
+    const cell = cells[(day+6)%7][shifts.indexOf(row.turno)];
+    cell.hours += row.horas_online;
+    cell.profit += result(row);
+    cell.count += 1;
+  }
+  const max = Math.max(1,...cells.flat().map(cell => cell.hours ? Math.abs(cell.profit/cell.hours) : 0));
+  get('heatmap').innerHTML = cells.map((day,i) => '<tr><th scope="row">'+weekdays[i]+'</th>'+
+    day.map(cell => {
+      if (!cell.count) return '<td>—<small>Sem turnos</small></td>';
+      const value = cell.profit/cell.hours;
+      const color = value < 0 ? '161,89,33' : '31,135,104';
+      const opacity = value === 0 ? 0 : .16 + .71*Math.abs(value)/max;
+      return '<td style="--heat:rgba('+color+','+opacity+')">'+fmt(value)+
+        '<small>'+cell.count+(cell.count === 1 ? ' turno' : ' turnos')+'</small></td>';
+    }).join('')+'</tr>').join('');
+}
+
+const scenarioInputs = ['fuelPrice','efficiency','maintenance'];
+function simulate(total, price, efficiency, maintenanceRate) {
+  const fuel = total.km/efficiency*price;
+  const maintenance = total.km*maintenanceRate;
+  const expenses = fuel+maintenance;
+  const profit = total.receita-expenses;
+  return {fuel,maintenance,expenses,profit,hourly:profit/total.horas};
+}
+
+function renderScenario(total = summarize(filtered())) {
+  const [price,efficiency,maintenance] = scenarioInputs.map(id=>get(id).valueAsNumber);
+  const target = get('target').valueAsNumber;
+  const stats = get('scenarioStats');
+  const message = get('scenarioStatus');
+  stats.innerHTML = '';
+  if (![price,efficiency,maintenance].every(Number.isFinite) || price < 0 || efficiency <= 0 || maintenance < 0) {
+    message.textContent = 'Use um consumo maior que zero e valores não negativos para gasolina e manutenção.';
+    return;
+  }
+  if (!total.horas || !total.km) {
+    message.textContent = 'Selecione um recorte com horas e quilômetros registrados.';
+    return;
+  }
+  const simulated = simulate(total,price,efficiency,maintenance);
+  if (!Object.values(simulated).every(Number.isFinite)) {
+    message.textContent = 'O cenário excede o intervalo de cálculo. Revise os valores.';
+    return;
+  }
+  message.textContent = number.format(total.km)+' km em '+number.format(total.horas)+' horas no recorte.';
+  const metrics = [['Combustível',fmt(simulated.fuel)],['Manutenção',fmt(simulated.maintenance)],
+    ['Resultado estimado',fmt(simulated.profit)],['Resultado estimado / hora',fmt(simulated.hourly)]];
+  const revenueNeeded = simulated.expenses + target*total.horas;
+  if (target >= 0 && Number.isFinite(revenueNeeded)) metrics.push(['Receita necessária para a meta',fmt(revenueNeeded)]);
+  stats.innerHTML = metrics.map(([label,value])=>'<div class="metric"><span>'+label+'</span><strong>'+value+'</strong></div>').join('');
+}
+
 function render() {
   const rows = filtered();
   const total = summarize(rows);
@@ -211,6 +289,8 @@ function render() {
   barChart('byShift',group(rows,r=>r.turno,hourly));
   barChart('byMonth',group(rows,r=>r.data.slice(0,7),x=>x.resultado).sort(([a],[b])=>a.localeCompare(b)));
   renderTarget(total);
+  renderHeatmap(rows);
+  renderScenario(total);
   const comparison = group(rows,r=>r.aplicativo,x=>x).sort(([,a],[,b])=>hourly(b)-hourly(a));
   get('comparison').innerHTML = comparison.length ? comparison.map(([app,x]) =>
     '<tr>'+[app,x.turnos,fmt(x.receita),fmt(x.custos),number.format(x.horas),fmt(x.resultado),fmt(hourly(x))]
@@ -241,7 +321,8 @@ function clearFilters() {
   for (const id of filterIds) get(id).value = '';
 }
 for (const id of filterIds) get(id).addEventListener('change',render);
-get('target').addEventListener('input',()=>renderTarget());
+get('target').addEventListener('input',()=>{ renderTarget(); renderScenario(); });
+for (const id of scenarioInputs) get(id).addEventListener('input',()=>renderScenario());
 get('clear').onclick = () => { clearFilters(); render(); };
 get('export').onclick = () => download('turnos-recorte.csv',filtered());
 get('demoCsv').onclick = () => download('turnos-demonstracao.csv',demo());

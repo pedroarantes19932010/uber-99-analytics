@@ -1,2 +1,26 @@
-# uber-99-analytics
-Painel de BI para comparar receita, custos e rentabilidade de turnos na Uber e na 99. Dados demonstrativos e importação local de CSV.
+# Uber + 99 Analytics
+
+Painel de BI para investigar quais plataformas, horários e períodos deixam mais resultado operacional por hora de trabalho. Projeto de portfólio de Pedro Arantes.
+
+## Como abrir
+
+Baixe o repositório e abra `index.html` no navegador. O painel carrega 90 turnos simulados e funciona sem instalação.
+
+- Compare Uber e 99 por plataforma, turno e mês.
+- Defina uma meta de resultado por hora e veja quanto faltou ou sobrou no período selecionado.
+- Confira receita, custos, horas online, resultado por hora e por quilômetro.
+- Baixe a base simulada ou exporte o recorte para analisar no Excel, SQL ou Power BI.
+
+## Dados e metodologia
+
+[Base simulada](data/turnos-demonstracao.csv) · [Modelo de importação](data/turnos-modelo.csv)
+
+Cada linha representa um turno atribuído a um aplicativo. A receita corresponde às corridas, enquanto combustível e outros custos são registrados separadamente. Resultado operacional é receita menos esses custos. Resultado por hora é a divisão do resultado total pelas horas totais. Essa razão pondera corretamente turnos de durações diferentes.
+
+A base demonstrativa é sintética e os resultados servem para verificar o painel. Para usar dados reais, adapte os extratos à estrutura CSV do modelo e complemente horas, quilômetros e custos com os registros do motorista. Se houver uso simultâneo dos dois aplicativos, distribua horas e quilômetros para evitar dupla contagem. Use a data de início para turnos que atravessam a meia-noite.
+
+Os arquivos importados são processados localmente pelo navegador durante a sessão. Guarde os extratos originais e as bases pessoais fora do repositório público.
+
+## English summary
+
+An offline-first dashboard for comparing Uber and 99 driving shifts using revenue, operating costs and online hours. The demo uses synthetic data, supports CSV import and export, and lets users evaluate a custom hourly earnings target.

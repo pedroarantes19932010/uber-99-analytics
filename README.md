@@ -15,7 +15,7 @@ Baixe o repositório e abra `index.html` no navegador. O painel carrega 90 turno
 
 ## Planejador de turnos
 
-Abra [planejador.html](planejador.html) pelo painel. A demonstração usa uma semana fictícia. Para analisar uma semana do Google Agenda, prepare um CSV local com o cabeçalho `inicio,fim,tipo`, horários ISO 8601 com fuso e os tipos `turno`, `compromisso`, `descanso` e `ocupado`. Inclua a manhã do dia seguinte ao fim da semana para avaliar turnos que terminam tarde. Títulos e descrições são dispensáveis.
+Abra [planejador.html](planejador.html) pelo painel. A demonstração usa uma semana fictícia. Para analisar uma semana do Google Agenda, baixe o modelo na página e prepare um CSV local com o cabeçalho `inicio,fim,tipo`, horários ISO 8601 com fuso e os tipos `turno`, `compromisso`, `descanso` e `ocupado`. Inclua a manhã do dia seguinte ao fim da semana para avaliar turnos que terminam tarde. Títulos e descrições são dispensáveis. O importador aceita vírgula ou ponto e vírgula e abre na segunda-feira da semana do primeiro turno. O botão **Baixar janelas disponíveis (CSV)** exporta o recorte analisado, com horários em UTC, duração e projeção em reais.
 
 O planejador subtrai compromissos sobrepostos e reserva um intervalo configurável antes do primeiro compromisso até 10h do dia seguinte. Use o campo de receita por hora e os parâmetros da Factor 150 para estimar o resultado operacional das horas disponíveis. A projeção usa premissas editáveis e o CSV pessoal é processado no navegador.
 

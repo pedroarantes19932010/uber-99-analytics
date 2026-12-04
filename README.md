@@ -19,6 +19,17 @@ Abra [planejador.html](planejador.html) pelo painel. A demonstração usa uma se
 
 O planejador subtrai compromissos sobrepostos e reserva um intervalo configurável antes do primeiro compromisso até 10h do dia seguinte. Use o campo de receita por hora e os parâmetros da Factor 150 para estimar o resultado operacional das horas disponíveis. A projeção usa premissas editáveis e o CSV pessoal é processado no navegador.
 
+### Demonstração e Power BI
+
+Abra `planejador.html` no navegador para testar uma agenda fictícia com turnos previstos e realizados. A seção de remanejamento procura janelas de 30 minutos ou mais até 02h, a partir de um horário configurável (17h por padrão), descontando eventos, turnos marcados e o intervalo escolhido antes do primeiro compromisso. Ela para ao atingir as horas que faltam ou ao esgotar as janelas. As sugestões ficam no painel.
+
+Na projeção, o histórico agrupa os turnos pelo dia e pela faixa do horário de início. Com dois ou mais registros no mesmo grupo, o planejador usa o melhor resultado por hora observado entre os aplicativos elegíveis. Nos demais horários, usa os parâmetros de repasse e distância. Cada grupo pondera o resultado pelas horas online e usa somente registros iniciados antes da semana analisada.
+
+O botão **Baixar modelo de turnos** fornece as colunas a preencher. Informe valores decimais com ponto e use a coluna `turno_planejado` para vincular o realizado ao início que aparece na agenda. O realizado desconta a distância informada pelo mesmo custo por km usado na projeção. A exportação conserva células vazias quando falta o previsto ou o realizado.
+
+- [CSV demonstrativo de previsto e realizado](data/planejado-realizado-demonstracao.csv)
+- [Guia de importação e medidas DAX](power-bi.md)
+
 ## Cenário inicial da Factor 150
 
 O simulador usa 38,4375 km/L (615 km por 16 L), gasolina a R$ 6,65/L e uma reserva de R$ 0,042786/km para relação, pneus e óleo. Os valores são editáveis e a composição da reserva está no painel. Esses parâmetros são estimativas de operação e os turnos da demonstração continuam sintéticos.

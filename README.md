@@ -8,6 +8,8 @@ Baixe o repositório e abra `index.html` no navegador. O painel carrega 90 turno
 
 - Compare Uber e 99 por plataforma, turno e mês.
 - Defina uma meta de resultado por hora e veja quanto faltou ou sobrou no período selecionado.
+- Explore o mapa de calor por dia da semana e turno. Cada célula mostra o resultado por hora e quantos turnos entraram no cálculo.
+- Simule preço da gasolina, consumo e reserva por quilômetro. Para o cenário, os custos registrados dão lugar a combustível e manutenção estimados. O painel mostra a receita total necessária para bater a meta do recorte.
 - Confira receita, custos, horas online, resultado por hora e por quilômetro.
 - Baixe a base simulada ou exporte o recorte para analisar no Excel, SQL ou Power BI.
 

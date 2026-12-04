@@ -20,18 +20,17 @@
 <label>Importar agenda CSV<input id="file" type="file" accept=".csv,text/csv"></label>
 <label>Início da semana<input id="week" type="date"></label>
 <button id="demo" type="button">Carregar demonstração</button>
-<button id="template" type="button">Baixar modelo CSV</button>
 </div>
 <p id="status" role="status"></p>
 <details>
 <summary>Formato do CSV</summary>
-<p>Use o cabeçalho <code>inicio,fim,tipo</code> e horários ISO 8601 com fuso. Os tipos aceitos são turno, compromisso, descanso e ocupado. Inclua os compromissos da segunda seguinte para que entrem na análise de domingo. O modelo abre no Excel ou no Google Planilhas. Use vírgula ou ponto e vírgula como separador. O arquivo é processado no navegador e fica em memória durante a sessão.</p>
+<p>Use o cabeçalho <code>inicio,fim,tipo</code> e horários ISO 8601 com fuso. Os tipos aceitos são turno, compromisso, descanso e ocupado. Inclua os compromissos da segunda seguinte para que entrem na análise de domingo. O arquivo é processado no navegador e fica em memória durante a sessão.</p>
 </details>
 </section>
 <section>
 <h2>Premissas da projeção</h2>
 <div class="controls">
-<label>Receita do app (R$/h)<input id="gross" type="number" min="0" step="0.01" value="50"></label>
+<label>Repasse de referência (R$/h)<input id="gross" type="number" min="0" step="0.01" value="50"></label>
 <label>Quilômetros por hora online<input id="distance" type="number" min="0" step="0.01" value="25"></label>
 <label>Gasolina (R$/L)<input id="fuel" type="number" min="0" step="0.01" value="6.65"></label>
 <label>Consumo (km/L)<input id="efficiency" type="number" min="0.01" step="0.0001" value="38.4375"></label>
@@ -49,7 +48,38 @@
 <tbody id="turns"></tbody>
 </table></div>
 <p id="clashes"></p>
-<button id="export" type="button" disabled>Baixar janelas disponíveis (CSV)</button>
+</section>
+<section>
+<h2>Sugestões de remanejamento</h2>
+<p>Busca janelas de pelo menos 30 minutos livres até as 02h. Quando há histórico, prioriza o maior resultado estimado por hora.</p>
+<div class="controls"><label>Buscar janelas a partir de (hora)<input id="earliest" type="number" min="0" max="23" step="1" value="17"></label></div>
+<p id="recovery" role="status"></p>
+<div class="scroll"><table>
+<thead><tr><th>Janela</th><th>Horas</th><th>Aplicativo sugerido</th><th>Amostra</th><th>Resultado estimado</th></tr></thead>
+<tbody id="suggestions"></tbody>
+</table></div>
+</section>
+<section>
+<h2>Previsto e realizado</h2>
+<div class="controls">
+<label>Importar histórico de turnos<input id="historyFile" type="file" accept=".csv,text/csv"></label>
+<button id="historyTemplate" type="button">Baixar modelo de turnos</button>
+<button id="biExport" type="button">Exportar semana para Power BI</button>
+</div>
+<p id="historyStatus" role="status"></p>
+<p>Informe repasse recebido, horas online e km totais por aplicativo. Para vincular um turno a um horário marcado, use a coluna <code>turno_planejado</code> com o início original na agenda. Reparta horas e km entre os apps quando trabalhar com os dois ao mesmo tempo.</p>
+<div class="scroll"><table>
+<thead><tr><th>Turno da agenda ou início real</th><th>App realizado</th><th>Horas previstas</th><th>Horas realizadas</th><th>Previsto</th><th>Realizado após custos</th><th>Diferença</th></tr></thead>
+<tbody id="comparison"></tbody>
+</table></div>
+</section>
+<section>
+<h2>Histórico por aplicativo e horário</h2>
+<p>Usa turnos iniciados antes da semana selecionada. Cada turno entra no dia e na faixa de seu início. São necessários pelo menos dois registros no grupo para usar o resultado na previsão.</p>
+<div class="scroll"><table>
+<thead><tr><th>Dia</th><th>Faixa de início</th><th>Aplicativo</th><th>Turnos</th><th>Horas</th><th>Repasse/h</th><th>Resultado/h</th></tr></thead>
+<tbody id="rates"></tbody>
+</table></div>
 </section>
 </main>
 <script>
@@ -73,55 +103,62 @@ const demoCsv = `inicio,fim,tipo
 2026-01-10T17:00:00-03:00,2026-01-11T00:00:00-03:00,turno
 2026-01-11T09:00:00-03:00,2026-01-11T10:00:00-03:00,compromisso`;
 
+const historyHeader = 'inicio,app,horas,km,repasse,turno_planejado';
+const sampleHistory = historyHeader + `
+2025-12-22T19:00:00-03:00,Uber,3,69,151,
+2025-12-29T19:00:00-03:00,Uber,3,75,165,
+2025-12-22T19:00:00-03:00,99,2,52,101,
+2025-12-29T19:00:00-03:00,99,2,49,98,
+2025-12-27T22:00:00-03:00,99,3,75,192,
+2026-01-03T22:00:00-03:00,99,3,72,180,
+2026-01-05T19:00:00-03:00,Uber,2.75,67,141,2026-01-05T19:00:00-03:00
+2026-01-08T18:00:00-03:00,99,4,90,185,2026-01-08T18:00:00-03:00
+2026-01-10T22:00:00-03:00,99,2,54,121,2026-01-10T17:00:00-03:00
+2026-01-11T18:00:00-03:00,Uber,2,50,94,`;
+const weekday = new Intl.DateTimeFormat('pt-BR', {timeZone: zone, weekday: 'long'});
+const bandNames = ['00h–05h', '05h–12h', '12h–17h', '17h–22h', '22h–00h'];
+const bandLimits = [0, 5, 12, 17, 22, 24];
+
 let events = [];
-let availableCsv = '';
+let history = [];
+let historyVersion = 0;
+let demoHistory = false;
 let importVersion = 0;
 
+function parseHistory(csv) {
+  const [header, ...lines] = csv.trim().split(/\r?\n/);
+  if (header !== historyHeader || !lines.length) throw new Error('Use o modelo de turnos e preencha pelo menos uma linha.');
+  return lines.map((line, index) => {
+    const [time, app, duration, distance, payout, planned, ...extra] = line.trim().split(',');
+    const nums = [duration, distance, payout];
+    const start = Date.parse(time);
+    const link = planned ? Date.parse(planned) : null;
+    if (extra.length || planned === undefined || !validTime(time) || (planned && !validTime(planned)) ||
+        !['Uber', '99'].includes(app) || nums.some(value => !/^\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(Number(value))) ||
+        Number(duration) <= 0 || Number(duration) > 24) {
+      throw new Error('Histórico inválido na linha ' + (index + 2) + '.');
+    }
+    return {start, app, hours: Number(duration), km: Number(distance), payout: Number(payout), link};
+  });
+}
+
+function validTime(value) {
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
+}
+
 function parse(csv) {
-  const [header, ...lines] = csv.trim().split(/\r\n|\n|\r/);
-  const separator = header.includes(';') ? ';' : ',';
-  const columns = line => line.split(separator).map(value => value.trim().replace(/^"([^"]*)"$/, '$1'));
-  if (columns(header).join(',').toLowerCase() !== 'inicio,fim,tipo' || !lines.length) {
-    throw new Error('Use o cabeçalho inicio,fim,tipo e inclua pelo menos um evento.');
-  }
+  const [header, ...lines] = csv.trim().split(/\r?\n/);
+  if (header !== 'inicio,fim,tipo' || !lines.length) throw new Error('Use o cabeçalho inicio,fim,tipo e inclua pelo menos um evento.');
   const types = ['turno', 'compromisso', 'descanso', 'ocupado'];
-  const isoTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})$/;
-  const parsed = [];
-  for (const [index, line] of lines.entries()) {
-    if (!line.trim()) continue;
-    const [from, to, label, ...extra] = columns(line);
-    const type = label?.toLowerCase();
+  return lines.map((line, index) => {
+    const [from, to, type, ...extra] = line.trim().split(',');
     const start = Date.parse(from);
     const end = Date.parse(to);
-    if (extra.length || !isoTime.test(from) || !isoTime.test(to) || !Number.isFinite(start) || !Number.isFinite(end) || end <= start || !types.includes(type)) {
+    if (extra.length || !validTime(from) || !validTime(to) || end <= start || !types.includes(type)) {
       throw new Error('Dados inválidos na linha ' + (index + 2) + '.');
     }
-    parsed.push({start, end, type});
-  }
-  return parsed.sort((a, b) => a.start - b.start);
-}
-
-function weekStart(timestamp) {
-  const localDate = Date.parse(localDay.format(timestamp) + 'T00:00:00Z');
-  const weekday = new Date(localDate).getUTCDay();
-  return new Date(localDate - ((weekday + 6) % 7) * day).toISOString().slice(0, 10);
-}
-
-function windowsCsv(turns, net) {
-  const lines = turns.flatMap(turn => turn.slots.map(([start, end]) => {
-    const hours = (end - start) / hour;
-    return [new Date(start).toISOString(), new Date(end).toISOString(), hours.toFixed(6), (hours * net).toFixed(2)].join(',');
-  }));
-  return lines.length ? ['inicio,fim,horas_disponiveis,resultado_estimado_brl', ...lines].join('\r\n') + '\r\n' : '';
-}
-
-function downloadCsv(name, contents) {
-  const url = URL.createObjectURL(new Blob([contents], {type: 'text/csv;charset=utf-8'}));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return {start, end, type};
+  }).sort((a, b) => a.start - b.start);
 }
 
 function allocations(events, from, restHours) {
@@ -141,13 +178,131 @@ function allocations(events, from, restHours) {
     const end = next ? Math.min(turn.end, next.start - restHours * hour) : turn.end;
     let slots = end > turn.start ? [[turn.start, end]] : [];
     for (const block of blocks) {
-      slots = slots.flatMap(([a, b]) => {
-        if (block.end <= a || block.start >= b) return [[a, b]];
-        return [[a, Math.min(b, block.start)], [Math.max(a, block.end), b]].filter(([start, stop]) => stop > start);
-      });
+      slots = subtract(slots, block.start, block.end);
     }
     return {...turn, next, slots, hours: slots.reduce((total, [a, b]) => total + (b - a) / hour, 0)};
   });
+}
+
+function subtract(slots, start, end) {
+  return slots.flatMap(([a, b]) => {
+    if (end <= a || start >= b) return [[a, b]];
+    return [[a, Math.min(b, start)], [Math.max(a, end), b]].filter(([left, right]) => right > left);
+  });
+}
+
+function band(time) {
+  const startHour = Number(clock.format(time).slice(0, 2));
+  return bandLimits.findIndex(limit => limit > startHour) - 1;
+}
+
+function midnight(date) {
+  return Date.parse(date + 'T00:00:00-03:00');
+}
+
+function splitByBand([start, end]) {
+  const parts = [];
+  while (start < end) {
+    const boundary = midnight(localDay.format(start)) + bandLimits[band(start) + 1] * hour;
+    const stop = Math.min(end, boundary);
+    parts.push([start, stop]);
+    start = stop;
+  }
+  return parts;
+}
+
+function profiles(records, from, cost) {
+  const groups = new Map();
+  for (const record of records.filter(row => row.start < from)) {
+    const dayName = weekday.format(record.start);
+    const slot = band(record.start);
+    const key = [dayName, slot, record.app].join('|');
+    if (!groups.has(key)) groups.set(key, {dayName, slot, app: record.app, count: 0, hours: 0, payout: 0, km: 0});
+    const group = groups.get(key);
+    group.count += 1;
+    group.hours += record.hours;
+    group.payout += record.payout;
+    group.km += record.km;
+  }
+  return Array.from(groups.values(), group => ({...group, net: (group.payout - group.km * cost) / group.hours}));
+}
+
+function rateAt(start, groups, fallback) {
+  const candidates = groups.filter(group => group.count >= 2 && group.dayName === weekday.format(start) && group.slot === band(start));
+  return candidates.sort((a, b) => b.net - a.net || b.count - a.count)[0] || {app: '', count: 0, net: fallback};
+}
+
+function forecast(slots, groups, fallback) {
+  return slots.flatMap(splitByBand).reduce((sum, [start, end]) => sum + (end - start) / hour * rateAt(start, groups, fallback).net, 0);
+}
+
+function recover(events, from, rest, groups, fallback, deficit, earliest = 17) {
+  const blocks = events.filter(event => event.type !== 'turno');
+  const nights = Array.from({length: 7}, (_, index) => {
+    const date = from + index * day;
+    return {type: 'turno', start: date + earliest * hour, end: date + 26 * hour};
+  });
+  let free = allocations([...nights, ...blocks], from, rest).flatMap(turn => turn.slots);
+  // Reserve all scheduled shifts, including a Sunday shift carried into the selected week.
+  for (const turn of events.filter(event => event.type === 'turno')) free = subtract(free, turn.start, turn.end);
+  const ranges = free.flatMap(splitByBand)
+    .filter(([start, end]) => end - start >= hour / 2)
+    .map(([start, end]) => ({start, end, ...rateAt(start, groups, fallback)}))
+    .sort((a, b) => b.net - a.net || b.count - a.count || a.start - b.start);
+  let missing = deficit * hour;
+  const proposals = [];
+  for (const range of ranges) {
+    if (missing < hour / 2) break;
+    const duration = Math.min(missing, range.end - range.start);
+    proposals.push({...range, end: range.start + duration, hours: duration / hour});
+    missing -= duration;
+  }
+  return proposals.sort((a, b) => a.start - b.start);
+}
+
+function comparisons(turns, records, from, cost, groups, fallback) {
+  const starts = new Map(turns.map(turn => [turn.start, {
+    start: turn.start, hoursPlan: turn.hours, planned: forecast(turn.slots, groups, fallback),
+    actual: null, hoursActual: null, km: null, payout: null, apps: new Set()
+  }]));
+  const unlinked = [];
+  for (const record of records) {
+    const match = starts.get(record.link);
+    if (!match && (record.start < from || record.start >= from + 7 * day)) continue;
+    const row = match || {start: record.start, hoursPlan: null, planned: null, apps: new Set()};
+    row.actual = (row.actual || 0) + record.payout - record.km * cost;
+    row.hoursActual = (row.hoursActual || 0) + record.hours;
+    row.km = (row.km || 0) + record.km;
+    row.payout = (row.payout || 0) + record.payout;
+    row.apps.add(record.app);
+    if (!match) unlinked.push(row);
+  }
+  return [...starts.values(), ...unlinked].sort((a, b) => a.start - b.start);
+}
+
+const reportHeader = 'inicio,apps_realizados,horas_previstas,horas_realizadas,km_realizados,repasse_realizado,resultado_previsto,resultado_realizado,diferenca';
+
+function reportCsv(rows) {
+  const rounded = value => value == null ? '' : value.toFixed(2);
+  return [reportHeader, ...rows.map(row => [
+    new Date(row.start).toISOString(), [...row.apps].join(' + '), rounded(row.hoursPlan), rounded(row.hoursActual),
+    rounded(row.km), rounded(row.payout), rounded(row.planned), rounded(row.actual),
+    rounded(row.actual == null || row.planned == null ? null : row.actual - row.planned)
+  ].join(','))].join('\r\n') + '\r\n';
+}
+
+function download(name, content) {
+  const url = URL.createObjectURL(new Blob([content], {type: 'text/csv;charset=utf-8'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function addRow(table, values) {
+  const row = table.insertRow();
+  for (const value of values) row.insertCell().textContent = value;
 }
 
 function period(a, b) {
@@ -159,31 +314,53 @@ function render() {
   const table = field('turns');
   metrics.replaceChildren();
   table.replaceChildren();
+  for (const id of ['suggestions', 'comparison', 'rates']) field(id).replaceChildren();
+  field('recovery').textContent = '';
+  field('biExport').disabled = true;
   field('clashes').textContent = '';
-  availableCsv = '';
-  field('export').disabled = true;
   const date = field('week').value;
   const from = Date.parse(date + 'T00:00:00-03:00');
-  const inputs = ['gross', 'distance', 'fuel', 'efficiency', 'maintenance', 'rest'].map(field);
+  const inputs = ['gross', 'distance', 'fuel', 'efficiency', 'maintenance', 'rest', 'earliest'].map(field);
   if (!Number.isFinite(from) || inputs.some(input => !input.value || !input.validity.valid)) {
     field('errors').textContent = 'Informe a data de início e valores válidos nas premissas.';
     return;
   }
   field('errors').textContent = '';
-  const [gross, distance, fuel, efficiency, maintenance, rest] = inputs.map(input => input.valueAsNumber);
+  const [gross, distance, fuel, efficiency, maintenance, rest, earliest] = inputs.map(input => input.valueAsNumber);
   const cost = fuel / efficiency + maintenance;
   const net = gross - distance * cost;
   const turns = allocations(events, from, rest);
-  availableCsv = windowsCsv(turns, net);
-  field('export').disabled = !availableCsv;
-  if (!turns.length) field('errors').textContent = 'Nenhum turno marcado para esta semana.';
   const planned = turns.reduce((sum, turn) => sum + (turn.end - turn.start) / hour, 0);
   const available = turns.reduce((sum, turn) => sum + turn.hours, 0);
+  const groups = profiles(history, from, cost);
+  const proposals = recover(events, from, rest, groups, net, planned - available, earliest);
+  const recovered = proposals.reduce((sum, row) => sum + row.hours, 0);
+  field('recovery').textContent = planned > available
+    ? numbers.format(recovered) + ' h sugeridas. Ainda faltam ' + numbers.format(Math.max(0, planned - available - recovered)) + ' h para repor.'
+    : 'Os turnos marcados já cabem nos horários analisados.';
+  for (const row of proposals) addRow(field('suggestions'), [
+    period(row.start, row.end), numbers.format(row.hours) + ' h',
+    row.app || 'Premissa geral', row.count || '—', money.format(row.net * row.hours)
+  ]);
+  const review = comparisons(turns, history, from, cost, groups, net);
+  const display = (value, format) => value == null ? '—' : format.format(value);
+  for (const row of review) addRow(field('comparison'), [
+    stamp.format(row.start), [...row.apps].join(' + ') || '—', display(row.hoursPlan, numbers),
+    display(row.hoursActual, numbers), display(row.planned, money), display(row.actual, money),
+    display(row.actual == null || row.planned == null ? null : row.actual - row.planned, money)
+  ]);
+  for (const group of groups.sort((a, b) => a.dayName.localeCompare(b.dayName) || a.slot - b.slot || a.app.localeCompare(b.app))) {
+    addRow(field('rates'), [group.dayName, bandNames[group.slot], group.app, group.count, numbers.format(group.hours),
+      money.format(group.payout / group.hours), money.format(group.net)]);
+  }
+  if (!groups.length) addRow(field('rates'), ['Sem registros anteriores à semana selecionada']);
+  field('biExport').disabled = !review.length;
+  field('biExport').onclick = () => download('planejado-realizado-' + date + '.csv', reportCsv(review));
   const stats = [
     ['Horas marcadas', numbers.format(planned) + ' h'],
     ['Horas após ajustes', numbers.format(available) + ' h'],
     ['Custo estimado por km', money.format(cost)],
-    ['Resultado operacional estimado', money.format(net * available)]
+    ['Resultado operacional estimado', money.format(turns.reduce((sum, turn) => sum + forecast(turn.slots, groups, net), 0))]
   ];
   for (const [label, value] of stats) {
     const item = document.createElement('div');
@@ -199,7 +376,7 @@ function render() {
       turn.next ? stamp.format(turn.next.start) : 'Sem registro até 10h',
       turn.slots.map(([a, b]) => period(a, b)).join(' / ') || 'Sem janela',
       numbers.format(turn.hours) + ' h',
-      money.format(turn.hours * net)
+      money.format(forecast(turn.slots, groups, net))
     ];
     for (const value of values) row.insertCell().textContent = value;
   }
@@ -211,11 +388,10 @@ function render() {
   }
 }
 
-function setAgenda(csv, label) {
-  const parsed = parse(csv);
+function setAgenda(parsed, label) {
   events = parsed;
   field('status').textContent = label + ' · ' + events.length + ' blocos';
-  field('week').value = weekStart((events.find(event => event.type === 'turno') || events[0]).start);
+  field('week').value = localDay.format((events.find(event => event.type === 'turno') || events[0]).start);
   render();
 }
 
@@ -225,7 +401,11 @@ field('file').addEventListener('change', async event => {
   const version = ++importVersion;
   try {
     const csv = await file.text();
-    if (version === importVersion) setAgenda(csv, 'Agenda importada');
+    if (version === importVersion) {
+      const parsed = parse(csv);
+      if (demoHistory) setHistory([], 'Nenhum histórico carregado');
+      setAgenda(parsed, 'Agenda importada');
+    }
   } catch (error) {
     if (version === importVersion) field('status').textContent = error.message + ' A agenda anterior continua selecionada.';
   } finally {
@@ -233,19 +413,43 @@ field('file').addEventListener('change', async event => {
   }
 });
 
-field('template').onclick = () => downloadCsv('agenda-modelo.csv', demoCsv + '\r\n');
-field('export').onclick = () => {
-  if (availableCsv) downloadCsv('janelas-' + field('week').value + '.csv', availableCsv);
-};
+function setHistory(records, label, isDemo = false) {
+  demoHistory = isDemo;
+  historyVersion += 1;
+  history = records;
+  field('historyFile').value = '';
+  field('historyStatus').textContent = label;
+}
+
+field('historyFile').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  const version = ++historyVersion;
+  try {
+    const csv = await file.text();
+    if (version !== historyVersion) return;
+    const records = parseHistory(csv);
+    setHistory(records, records.length + ' turnos importados.');
+    render();
+  } catch (error) {
+    if (version === historyVersion) {
+      field('historyStatus').textContent = error.message;
+      event.target.value = '';
+    }
+  }
+});
+field('historyTemplate').onclick = () => download('historico-turnos-modelo.csv', historyHeader + '\r\n');
+
 field('demo').onclick = () => {
   importVersion += 1;
   field('file').value = '';
-  setAgenda(demoCsv, 'Agenda fictícia');
+  setHistory(parseHistory(sampleHistory), 'Histórico fictício da demonstração.', true);
+  setAgenda(parse(demoCsv), 'Agenda fictícia');
 };
-for (const id of ['week', 'gross', 'distance', 'fuel', 'efficiency', 'maintenance', 'rest']) {
+for (const id of ['week', 'gross', 'distance', 'fuel', 'efficiency', 'maintenance', 'rest', 'earliest']) {
   field(id).addEventListener('input', render);
 }
-setAgenda(demoCsv, 'Agenda fictícia');
+field('demo').onclick();
 </script>
 </body>
 </html>

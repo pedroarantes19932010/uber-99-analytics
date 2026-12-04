@@ -20,6 +20,7 @@
 <label>Importar agenda CSV<input id="file" type="file" accept=".csv,text/csv"></label>
 <label>Início da semana<input id="week" type="date"></label>
 <button id="demo" type="button">Carregar demonstração</button>
+<button id="agendaTemplate" type="button">Baixar modelo de agenda</button>
 </div>
 <p id="status" role="status"></p>
 <details>
@@ -48,6 +49,7 @@
 <tbody id="turns"></tbody>
 </table></div>
 <p id="clashes"></p>
+<button id="windows" type="button">Baixar janelas disponíveis (CSV)</button>
 </section>
 <section>
 <h2>Sugestões de remanejamento</h2>
@@ -148,10 +150,11 @@ function validTime(value) {
 
 function parse(csv) {
   const [header, ...lines] = csv.trim().split(/\r?\n/);
-  if (header !== 'inicio,fim,tipo' || !lines.length) throw new Error('Use o cabeçalho inicio,fim,tipo e inclua pelo menos um evento.');
+  const separator = header.includes(';') ? ';' : ',';
+  if (header.split(separator).map(value => value.trim()).join(',') !== 'inicio,fim,tipo' || !lines.length) throw new Error('Use o cabeçalho inicio,fim,tipo e inclua pelo menos um evento.');
   const types = ['turno', 'compromisso', 'descanso', 'ocupado'];
   return lines.map((line, index) => {
-    const [from, to, type, ...extra] = line.trim().split(',');
+    const [from, to, type, ...extra] = line.trim().split(separator).map(value => value.trim());
     const start = Date.parse(from);
     const end = Date.parse(to);
     if (extra.length || !validTime(from) || !validTime(to) || end <= start || !types.includes(type)) {
@@ -317,6 +320,7 @@ function render() {
   for (const id of ['suggestions', 'comparison', 'rates']) field(id).replaceChildren();
   field('recovery').textContent = '';
   field('biExport').disabled = true;
+  field('windows').disabled = true;
   field('clashes').textContent = '';
   const date = field('week').value;
   const from = Date.parse(date + 'T00:00:00-03:00');
@@ -355,6 +359,14 @@ function render() {
   }
   if (!groups.length) addRow(field('rates'), ['Sem registros anteriores à semana selecionada']);
   field('biExport').disabled = !review.length;
+  field('windows').disabled = !available;
+  field('windows').onclick = () => {
+    const windows = turns.flatMap(turn => turn.slots.map(([start, end]) => [
+      new Date(start).toISOString(), new Date(end).toISOString(), ((end - start) / hour).toFixed(2),
+      forecast([[start, end]], groups, net).toFixed(2)
+    ].join(',')));
+    download('janelas-' + date + '.csv', ['inicio,fim,horas,resultado_previsto', ...windows].join('\r\n'));
+  };
   field('biExport').onclick = () => download('planejado-realizado-' + date + '.csv', reportCsv(review));
   const stats = [
     ['Horas marcadas', numbers.format(planned) + ' h'],
@@ -391,7 +403,9 @@ function render() {
 function setAgenda(parsed, label) {
   events = parsed;
   field('status').textContent = label + ' · ' + events.length + ' blocos';
-  field('week').value = localDay.format((events.find(event => event.type === 'turno') || events[0]).start);
+  const start = midnight(localDay.format((events.find(event => event.type === 'turno') || events[0]).start));
+  const daysSinceMonday = (new Date(start).getUTCDay() + 6) % 7;
+  field('week').value = localDay.format(start - daysSinceMonday * day);
   render();
 }
 
@@ -438,6 +452,7 @@ field('historyFile').addEventListener('change', async event => {
     }
   }
 });
+field('agendaTemplate').onclick = () => download('agenda-modelo.csv', demoCsv + '\r\n');
 field('historyTemplate').onclick = () => download('historico-turnos-modelo.csv', historyHeader + '\r\n');
 
 field('demo').onclick = () => {

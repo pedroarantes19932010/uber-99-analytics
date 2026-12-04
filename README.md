@@ -13,6 +13,12 @@ Baixe o repositório e abra `index.html` no navegador. O painel carrega 90 turno
 - Confira receita, custos, horas online, resultado por hora e por quilômetro.
 - Baixe a base simulada ou exporte o recorte para analisar no Excel, SQL ou Power BI.
 
+## Planejador de turnos
+
+Abra [planejador.html](planejador.html) pelo painel. A demonstração usa uma semana fictícia. Para analisar uma semana do Google Agenda, prepare um CSV local com o cabeçalho `inicio,fim,tipo`, horários ISO 8601 com fuso e os tipos `turno`, `compromisso`, `descanso` e `ocupado`. Inclua a manhã do dia seguinte ao fim da semana para avaliar turnos que terminam tarde. Títulos e descrições são dispensáveis.
+
+O planejador subtrai compromissos sobrepostos e reserva um intervalo configurável antes do primeiro compromisso até 10h do dia seguinte. Use o campo de receita por hora e os parâmetros da Factor 150 para estimar o resultado operacional das horas disponíveis. A projeção usa premissas editáveis e o CSV pessoal é processado no navegador.
+
 ## Cenário inicial da Factor 150
 
 O simulador usa 38,4375 km/L (615 km por 16 L), gasolina a R$ 6,65/L e uma reserva de R$ 0,042786/km para relação, pneus e óleo. Os valores são editáveis e a composição da reserva está no painel. Esses parâmetros são estimativas de operação e os turnos da demonstração continuam sintéticos.

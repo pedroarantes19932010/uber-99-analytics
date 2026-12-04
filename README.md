@@ -13,6 +13,10 @@ Baixe o repositório e abra `index.html` no navegador. O painel carrega 90 turno
 - Confira receita, custos, horas online, resultado por hora e por quilômetro.
 - Baixe a base simulada ou exporte o recorte para analisar no Excel, SQL ou Power BI.
 
+## Cenário inicial da Factor 150
+
+O simulador usa 38,4375 km/L (615 km por 16 L), gasolina a R$ 6,65/L e uma reserva de R$ 0,042786/km para relação, pneus e óleo. Os valores são editáveis e a composição da reserva está no painel. Esses parâmetros são estimativas de operação e os turnos da demonstração continuam sintéticos.
+
 ## Dados e metodologia
 
 [Base simulada](data/turnos-demonstracao.csv) · [Modelo de importação](data/turnos-modelo.csv)

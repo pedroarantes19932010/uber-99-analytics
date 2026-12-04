@@ -56,12 +56,26 @@
 <h2>Simulador de custos da moto</h2>
 <p>Projeta o recorte filtrado usando o combustível e a manutenção estimados abaixo no lugar dos custos registrados. A projeção considera apenas essas duas categorias.</p>
 <div class="scenario">
-<label>Gasolina (R$/L)<input type="number" id="fuelPrice" min="0" step="0.01" value="6.50"></label>
-<label>Consumo (km/L)<input type="number" id="efficiency" min="0.01" step="0.01" value="43"></label>
-<label>Reserva de manutenção (R$/km)<input type="number" id="maintenance" min="0" step="0.01" value="0.12"></label>
+<label>Gasolina (R$/L)<input type="number" id="fuelPrice" min="0" step="0.01" value="6.65"></label>
+<label>Consumo (km/L)<input type="number" id="efficiency" min="0.01" step="0.0001" value="38.4375"></label>
+<label>Reserva de manutenção (R$/km)<input type="number" id="maintenance" min="0" step="0.000001" value="0.042786"></label>
 </div>
 <p id="scenarioStatus" role="status"></p>
 <div class="scenario-stats" id="scenarioStats"></div>
+<details class="wide">
+<summary>Premissas da Factor 150</summary>
+<p>Autonomia informada de 600 a 630 km com 16 L (37,50 a 39,38 km/L). O cenário inicial usa 615 km por tanque e gasolina a R$ 6,65/L, ponto médio da faixa de R$ 6,30 a R$ 7,00/L.</p>
+<div class="overflow"><table>
+<thead><tr><th scope="col">Item</th><th scope="col">Custo</th><th scope="col">Intervalo (km)</th><th scope="col">Reserva a cada 1.000 km</th></tr></thead>
+<tbody>
+<tr><th scope="row">Relação</th><td>R$ 150,00</td><td>25.000</td><td>R$ 6,00</td></tr>
+<tr><th scope="row">Pneu traseiro</th><td>R$ 430,00</td><td>35.000</td><td>R$ 12,29</td></tr>
+<tr><th scope="row">Pneu dianteiro</th><td>R$ 350,00</td><td>50.000</td><td>R$ 7,00</td></tr>
+<tr><th scope="row">Óleo (1,5 L a R$ 35/L)</th><td>R$ 52,50</td><td>3.000</td><td>R$ 17,50</td></tr>
+</tbody>
+<tfoot><tr><th scope="row" colspan="3">Reserva total</th><td>R$ 42,79</td></tr></tfoot>
+</table></div>
+</details>
 </section>
 <section class="panel wide">
 <h2>Comparação por aplicativo</h2>
@@ -268,6 +282,7 @@ function renderScenario(total = summarize(filtered())) {
   }
   message.textContent = number.format(total.km)+' km em '+number.format(total.horas)+' horas no recorte.';
   const metrics = [['Combustível',fmt(simulated.fuel)],['Manutenção',fmt(simulated.maintenance)],
+    ['Custo estimado / km',fmt(simulated.expenses/total.km)],
     ['Resultado estimado',fmt(simulated.profit)],['Resultado estimado / hora',fmt(simulated.hourly)]];
   const revenueNeeded = simulated.expenses + target*total.horas;
   if (target >= 0 && Number.isFinite(revenueNeeded)) metrics.push(['Receita necessária para a meta',fmt(revenueNeeded)]);

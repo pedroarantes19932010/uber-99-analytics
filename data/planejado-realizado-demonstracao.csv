@@ -1,0 +1,5 @@
+inicio,apps_realizados,horas_previstas,horas_realizadas,km_realizados,repasse_realizado,resultado_previsto,resultado_realizado,diferenca
+2026-01-05T22:00:00.000Z,Uber,3.00,2.75,67.00,141.00,142.46,126.54,-15.92
+2026-01-08T21:00:00.000Z,99,4.00,4.00,90.00,185.00,178.42,165.58,-12.84
+2026-01-10T20:00:00.000Z,99,7.00,2.00,54.00,121.00,336.45,109.35,-227.10
+2026-01-11T21:00:00.000Z,Uber,,2.00,50.00,94.00,,83.21,

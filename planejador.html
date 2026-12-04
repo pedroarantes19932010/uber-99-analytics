@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uber + 99 | Planejador de turnos</title>
+<style>
+:root{color-scheme:dark;--bg:#10151b;--card:#192129;--edge:#354653;--ink:#f2f6f7;--muted:#b1c0ca;--green:#79e1b6;--gold:#ffc878}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}main{max-width:1170px;margin:auto;padding:40px 24px}h1{font-size:clamp(2rem,5vw,3.5rem);letter-spacing:-.05em;margin:.15em 0}h2{margin-top:0;font-size:1.2rem}p,label{color:var(--muted)}a{color:var(--green)}section{background:var(--card);border:1px solid var(--edge);border-radius:12px;padding:20px;margin:16px 0}.controls,.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}label{display:grid;gap:4px}input,button{min-width:0;max-width:100%;font:inherit;color:inherit;padding:8px;border-radius:6px;border:1px solid var(--edge);background:var(--bg)}button{cursor:pointer}strong{display:block;font-size:1.4rem;color:var(--green)}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{text-align:left;padding:10px;border-bottom:1px solid var(--edge)}.alert{color:var(--gold)}summary{cursor:pointer}#status{min-height:1.5em}
+</style>
+</head>
+<body>
+<main>
+<a href="index.html">‹ Painel de resultados</a>
+<h1>Planejador de turnos Uber + 99</h1>
+<p>Compare os turnos marcados na agenda com os horários que sobram após considerar compromissos e o intervalo antes da manhã seguinte.</p>
+<section aria-label="Agenda">
+<h2>Agenda</h2>
+<div class="controls">
+<label>Importar agenda CSV<input id="file" type="file" accept=".csv,text/csv"></label>
+<label>Início da semana<input id="week" type="date"></label>
+<button id="demo" type="button">Carregar demonstração</button>
+</div>
+<p id="status" role="status"></p>
+<details>
+<summary>Formato do CSV</summary>
+<p>Use o cabeçalho <code>inicio,fim,tipo</code> e horários ISO 8601 com fuso. Os tipos aceitos são turno, compromisso, descanso e ocupado. Inclua os compromissos da segunda seguinte para que entrem na análise de domingo. O arquivo é processado no navegador e fica em memória durante a sessão.</p>
+</details>
+</section>
+<section>
+<h2>Premissas da projeção</h2>
+<div class="controls">
+<label>Receita do app (R$/h)<input id="gross" type="number" min="0" step="0.01" value="50"></label>
+<label>Quilômetros por hora online<input id="distance" type="number" min="0" step="0.01" value="25"></label>
+<label>Gasolina (R$/L)<input id="fuel" type="number" min="0" step="0.01" value="6.65"></label>
+<label>Consumo (km/L)<input id="efficiency" type="number" min="0.01" step="0.0001" value="38.4375"></label>
+<label>Manutenção (R$/km)<input id="maintenance" type="number" min="0" step="0.000001" value="0.042786"></label>
+<label>Intervalo antes da manhã (h)<input id="rest" type="number" min="0" max="18" step="0.25" value="8"></label>
+</div>
+<p>O intervalo é medido entre o fim do turno e o primeiro compromisso até 10h do dia seguinte, incluindo deslocamentos cadastrados. A estimativa desconta gasolina e a reserva para relação, pneus e óleo.</p>
+</section>
+<section>
+<h2>Resumo da semana</h2>
+<div class="metrics" id="metrics" aria-live="polite"></div>
+<p id="errors" role="status" class="alert"></p>
+<div class="scroll"><table>
+<thead><tr><th>Turno marcado</th><th>Primeiro compromisso</th><th>Janelas após os ajustes</th><th>Horas disponíveis</th><th>Resultado estimado</th></tr></thead>
+<tbody id="turns"></tbody>
+</table></div>
+<p id="clashes"></p>
+</section>
+</main>
+<script>
+'use strict';
+
+const field = id => document.getElementById(id);
+const hour = 3600000;
+const day = 24 * hour;
+const zone = 'America/Sao_Paulo';
+const stamp = new Intl.DateTimeFormat('pt-BR', {timeZone: zone, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+const clock = new Intl.DateTimeFormat('en-GB', {timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+const localDay = new Intl.DateTimeFormat('sv-SE', {timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit'});
+const money = new Intl.NumberFormat('pt-BR', {style: 'currency', currency: 'BRL'});
+const numbers = new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 2});
+const demoCsv = `inicio,fim,tipo
+2026-01-05T19:00:00-03:00,2026-01-06T01:00:00-03:00,turno
+2026-01-06T06:00:00-03:00,2026-01-06T07:00:00-03:00,compromisso
+2026-01-06T01:30:00-03:00,2026-01-06T08:00:00-03:00,descanso
+2026-01-08T18:00:00-03:00,2026-01-08T23:00:00-03:00,turno
+2026-01-08T20:00:00-03:00,2026-01-08T21:00:00-03:00,ocupado
+2026-01-10T17:00:00-03:00,2026-01-11T00:00:00-03:00,turno
+2026-01-11T09:00:00-03:00,2026-01-11T10:00:00-03:00,compromisso`;
+
+let events = [];
+let importVersion = 0;
+
+function parse(csv) {
+  const [header, ...lines] = csv.trim().split(/\r?\n/);
+  if (header !== 'inicio,fim,tipo' || !lines.length) throw new Error('Use o cabeçalho inicio,fim,tipo e inclua pelo menos um evento.');
+  const types = ['turno', 'compromisso', 'descanso', 'ocupado'];
+  const isoTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})$/;
+  return lines.map((line, index) => {
+    const [from, to, type, ...extra] = line.trim().split(',');
+    const start = Date.parse(from);
+    const end = Date.parse(to);
+    if (extra.length || !isoTime.test(from) || !isoTime.test(to) || !Number.isFinite(start) || !Number.isFinite(end) || end <= start || !types.includes(type)) {
+      throw new Error('Dados inválidos na linha ' + (index + 2) + '.');
+    }
+    return {start, end, type};
+  }).sort((a, b) => a.start - b.start);
+}
+
+function allocations(events, from, restHours) {
+  const until = from + 7 * day;
+  const blocks = events.filter(event => event.type !== 'turno');
+  const planned = events.filter(event => event.type === 'turno' && event.start >= from && event.start < until);
+  const shifts = [];
+  // Cada minuto de turno conta uma vez mesmo se houver marcações sobrepostas.
+  for (const turn of planned) {
+    const previous = shifts.at(-1);
+    if (previous && previous.end > turn.start) previous.end = Math.max(previous.end, turn.end);
+    else shifts.push({...turn});
+  }
+  return shifts.map(turn => {
+    const nextDay = localDay.format(turn.start + day);
+    const next = blocks.find(event => event.type === 'compromisso' && localDay.format(event.start) === nextDay && clock.format(event.start) <= '10:00');
+    const end = next ? Math.min(turn.end, next.start - restHours * hour) : turn.end;
+    let slots = end > turn.start ? [[turn.start, end]] : [];
+    for (const block of blocks) {
+      slots = slots.flatMap(([a, b]) => {
+        if (block.end <= a || block.start >= b) return [[a, b]];
+        return [[a, Math.min(b, block.start)], [Math.max(a, block.end), b]].filter(([start, stop]) => stop > start);
+      });
+    }
+    return {...turn, next, slots, hours: slots.reduce((total, [a, b]) => total + (b - a) / hour, 0)};
+  });
+}
+
+function period(a, b) {
+  return stamp.format(a) + ' → ' + stamp.format(b);
+}
+
+function render() {
+  const metrics = field('metrics');
+  const table = field('turns');
+  metrics.replaceChildren();
+  table.replaceChildren();
+  field('clashes').textContent = '';
+  const date = field('week').value;
+  const from = Date.parse(date + 'T00:00:00-03:00');
+  const inputs = ['gross', 'distance', 'fuel', 'efficiency', 'maintenance', 'rest'].map(field);
+  if (!Number.isFinite(from) || inputs.some(input => !input.value || !input.validity.valid)) {
+    field('errors').textContent = 'Informe a data de início e valores válidos nas premissas.';
+    return;
+  }
+  field('errors').textContent = '';
+  const [gross, distance, fuel, efficiency, maintenance, rest] = inputs.map(input => input.valueAsNumber);
+  const cost = fuel / efficiency + maintenance;
+  const net = gross - distance * cost;
+  const turns = allocations(events, from, rest);
+  const planned = turns.reduce((sum, turn) => sum + (turn.end - turn.start) / hour, 0);
+  const available = turns.reduce((sum, turn) => sum + turn.hours, 0);
+  const stats = [
+    ['Horas marcadas', numbers.format(planned) + ' h'],
+    ['Horas após ajustes', numbers.format(available) + ' h'],
+    ['Custo estimado por km', money.format(cost)],
+    ['Resultado operacional estimado', money.format(net * available)]
+  ];
+  for (const [label, value] of stats) {
+    const item = document.createElement('div');
+    const amount = document.createElement('strong');
+    amount.textContent = value;
+    item.append(label, amount);
+    metrics.append(item);
+  }
+  for (const turn of turns) {
+    const row = table.insertRow();
+    const values = [
+      period(turn.start, turn.end),
+      turn.next ? stamp.format(turn.next.start) : 'Sem registro até 10h',
+      turn.slots.map(([a, b]) => period(a, b)).join(' / ') || 'Sem janela',
+      numbers.format(turn.hours) + ' h',
+      money.format(turn.hours * net)
+    ];
+    for (const value of values) row.insertCell().textContent = value;
+  }
+  const overlaps = events.filter(event => event.type === 'compromisso' && event.start >= from && event.start < from + 8 * day &&
+    events.some(block => block.type === 'descanso' && block.start < event.end && block.end > event.start));
+  if (overlaps.length) {
+    field('clashes').textContent = 'Compromissos sobrepostos ao descanso, incluindo a manhã após a semana: ' +
+      overlaps.map(event => stamp.format(event.start)).join(', ') + '.';
+  }
+}
+
+function setAgenda(csv, label) {
+  const parsed = parse(csv);
+  events = parsed;
+  field('status').textContent = label + ' · ' + events.length + ' blocos';
+  field('week').value = localDay.format((events.find(event => event.type === 'turno') || events[0]).start);
+  render();
+}
+
+field('file').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  const version = ++importVersion;
+  try {
+    const csv = await file.text();
+    if (version === importVersion) setAgenda(csv, 'Agenda importada');
+  } catch (error) {
+    if (version === importVersion) field('status').textContent = error.message + ' A agenda anterior continua selecionada.';
+  } finally {
+    if (version === importVersion) event.target.value = '';
+  }
+});
+
+field('demo').onclick = () => {
+  importVersion += 1;
+  field('file').value = '';
+  setAgenda(demoCsv, 'Agenda fictícia');
+};
+for (const id of ['week', 'gross', 'distance', 'fuel', 'efficiency', 'maintenance', 'rest']) {
+  field(id).addEventListener('input', render);
+}
+setAgenda(demoCsv, 'Agenda fictícia');
+</script>
+</body>
+</html>

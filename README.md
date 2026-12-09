@@ -25,6 +25,8 @@ Abra `planejador.html` no navegador para testar uma agenda fictícia com turnos 
 
 Na projeção, o histórico agrupa os turnos pelo dia e pela faixa do horário de início. Com dois ou mais registros no mesmo grupo, o planejador usa o melhor resultado por hora observado entre os aplicativos elegíveis. Nos demais horários, usa os parâmetros de repasse e distância. Cada grupo pondera o resultado pelas horas online e usa somente registros iniciados antes da semana analisada.
 
+O importador exige datas de calendário válidas e horários de `00:00` a `23:59` com fuso explícito; use `00:00` do dia seguinte no lugar de `24:00`. Se turnos planejados se sobrepõem, o comparativo conta o intervalo planejado uma única vez e aceita o vínculo pelo início de qualquer turno que compõe o intervalo.
+
 O botão **Baixar modelo de turnos** fornece as colunas a preencher. Informe valores decimais com ponto e use a coluna `turno_planejado` para vincular o realizado ao início que aparece na agenda. O realizado desconta a distância informada pelo mesmo custo por km usado na projeção. A exportação conserva células vazias quando falta o previsto ou o realizado.
 
 - [CSV demonstrativo de previsto e realizado](data/planejado-realizado-demonstracao.csv)
@@ -47,3 +49,7 @@ Os arquivos importados são processados localmente pelo navegador durante a sess
 ## English summary
 
 An offline-first dashboard for comparing Uber and 99 driving shifts using revenue, operating costs and online hours. The demo uses synthetic data, supports CSV import and export, and lets users evaluate a custom hourly earnings target.
+
+## Testes do planejador
+
+Com Node.js 20 ou mais recente, execute `node --test tests/planejador.test.cjs`. Os testes exercitam a demonstração, os importadores e a exportação de CSV pelo script da página, com uma interface simulada.

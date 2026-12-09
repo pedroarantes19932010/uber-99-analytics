@@ -145,7 +145,13 @@ function parseHistory(csv) {
 }
 
 function validTime(value) {
-  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);
+  if (!match) return false;
+  const [, date, hours, minutes, seconds = '00'] = match;
+  const calendarDay = new Date(date + 'T00:00:00Z');
+  return Number.isFinite(calendarDay.getTime()) && calendarDay.toISOString().slice(0, 10) === date &&
+    Number(hours) < 24 && Number(minutes) < 60 && Number(seconds) < 60 &&
+    Number.isFinite(Date.parse(value));
 }
 
 function parse(csv) {
@@ -172,8 +178,10 @@ function allocations(events, from, restHours) {
   // Cada minuto de turno conta uma vez mesmo se houver marcações sobrepostas.
   for (const turn of planned) {
     const previous = shifts.at(-1);
-    if (previous && previous.end > turn.start) previous.end = Math.max(previous.end, turn.end);
-    else shifts.push({...turn});
+    if (previous && previous.end > turn.start) {
+      previous.end = Math.max(previous.end, turn.end);
+      previous.plannedStarts.push(turn.start);
+    } else shifts.push({...turn, plannedStarts: [turn.start]});
   }
   return shifts.map(turn => {
     const nextDay = localDay.format(turn.start + day);
@@ -264,10 +272,14 @@ function recover(events, from, rest, groups, fallback, deficit, earliest = 17) {
 }
 
 function comparisons(turns, records, from, cost, groups, fallback) {
-  const starts = new Map(turns.map(turn => [turn.start, {
+  const planned = turns.map(turn => ({
     start: turn.start, hoursPlan: turn.hours, planned: forecast(turn.slots, groups, fallback),
     actual: null, hoursActual: null, km: null, payout: null, apps: new Set()
-  }]));
+  }));
+  const starts = new Map();
+  turns.forEach((turn, index) => {
+    for (const start of turn.plannedStarts) starts.set(start, planned[index]);
+  });
   const unlinked = [];
   for (const record of records) {
     const match = starts.get(record.link);
@@ -280,7 +292,7 @@ function comparisons(turns, records, from, cost, groups, fallback) {
     row.apps.add(record.app);
     if (!match) unlinked.push(row);
   }
-  return [...starts.values(), ...unlinked].sort((a, b) => a.start - b.start);
+  return [...planned, ...unlinked].sort((a, b) => a.start - b.start);
 }
 
 const reportHeader = 'inicio,apps_realizados,horas_previstas,horas_realizadas,km_realizados,repasse_realizado,resultado_previsto,resultado_realizado,diferenca';
